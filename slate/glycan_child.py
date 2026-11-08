@@ -36,6 +36,7 @@ MATCH_LIMIT = 15  # seconds a motif search may take before it answers with what 
 NAN_ONLY = types.SimpleNamespace(isna = lambda v: v is None or v != v)  # all of pandas composition_to_mass uses
 LINKAGE = re.compile(r'\([abo?][\d?]?-[\d?][\d?|/,]*\)')
 PANEL_SIZE = (4.6, 3.0)  # inches of a table row's box plot
+PANEL_PAPER = '#313335'  # style.css's --panel-dark, the row panel's background, which the plot's dark palette takes for its page
 
 
 def send(msg):
@@ -69,6 +70,10 @@ def group_plot(groups, palette, names = None):
     in page points from the top left, for the page's hover."""
     import numpy as np
     import viscose as vc
+    # On the panel's own background in the palette's dark version (viscose 0.2.1), rather than as a white card
+    dark = hasattr(vc, 'dark_mode')
+    if dark:
+        vc.dark_mode(True, paper = PANEL_PAPER)
     fig, ax = vc.subplots(figsize = PANEL_SIZE, palette = palette)
     # viscose 0.2 draws every sample as a point over its box by itself, in the palette's manner; older ones get them here
     if hasattr(ax, '_spread'):
@@ -79,7 +84,7 @@ def group_plot(groups, palette, names = None):
         ax.boxplot(groups, fliers = False)
         for i, values in enumerate(groups.values()):
             ax.scatter(i + np.linspace(-0.13, 0.13, len(values)) if len(values) > 1 else [i] * len(values), values, s = 16, color = 'ink', alpha = 0.55, z = 5)
-    reply = {'svg': fig.to_svg(), 'width': fig.width}
+    reply = {'svg': fig.to_svg(), 'width': fig.width, 'dark': dark}
     box = ax.artists[0]
     if hasattr(ax, '_spread') and box.get('names') is not None:
         offsets, dots = ax._spread(box)[0], []

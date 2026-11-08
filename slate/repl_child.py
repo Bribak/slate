@@ -46,6 +46,7 @@ REDRAWS = {}  # {id: what redraw_figure needs}, for the viscose figures among th
 REPLACING = None  # the id of the figure redraw_figure is drawing again, which the new image replaces
 ANNOTATION = None  # what annotate_figure last did, for svg_figure: (the function, its other arguments, its keywords)
 FIGURE_PALETTE = os.environ.get('SLATE_FIGURE_PALETTE')  # the settings' palette for viscose figures; a set_palette in the code wins afterwards
+FIGURE_PAPER = os.environ.get('SLATE_FIGURE_PAPER')  # the console's background, on which viscose draws its palettes' dark versions
 
 
 def send(msg):
@@ -80,12 +81,13 @@ def no_input(prompt = ''):
     raise RuntimeError('input() is not supported in the slate console')
 
 
-def send_image(mime, data, width = None, height = None, figure = False, source = None, dots = None, redraw = None):
+def send_image(mime, data, width = None, height = None, figure = False, source = None, dots = None, redraw = None, dark = False):
     """data: bytes, or SVG text; width and height in CSS pixels (PNG and JPEG only, from the image when not given).
     figure: a plot from matplotlib or viscose, which the page shows as a die-cut sticker like the glycan drawings. Its PNG
     has twice the pixels and is shown at half, sharp on high-DPI screens. source: what save_figure can write this image
     from, a viscose Figure or the SVG, which the page's menu then offers to save. dots: dot_map's, for hovering. redraw: (the
-    viscose Figure, what annotate_figure was given or None) for redraw_figure, which the page then offers in other palettes."""
+    viscose Figure, what annotate_figure was given or None) for redraw_figure, which the page then offers in other palettes.
+    dark: a figure drawn on the console's own background, in a dark palette, which the page shows without the sticker's cut."""
     if isinstance(data, str):
         data = data.encode('utf-8')
     if mime == 'image/png' and width is None and data[12:16] == b'IHDR':
@@ -94,7 +96,7 @@ def send_image(mime, data, width = None, height = None, figure = False, source =
     if len(encoded) > MAX_IMAGE:
         print(f'({mime} of {len(data) // 1_000_000} MB not shown)')
         return
-    extra = {'figure': True} if figure else {}
+    extra = {'figure': True, 'dark': dark} if figure else {}
     if dots:
         extra['dots'] = dots
     if source is not None:
@@ -102,7 +104,7 @@ def send_image(mime, data, width = None, height = None, figure = False, source =
         KEPT_FIGURES[extra['saves']] = source
         if redraw is not None and hasattr(redraw[0], 'in_palette'):
             REDRAWS[extra['saves']] = redraw
-            extra['palette'] = redraw[0].pal.name
+            extra['palette'] = re.sub(r'-dark$', '', redraw[0].pal.name)  # the chip of its palette, whose dark version it is
         if REPLACING:
             extra['replaces'] = REPLACING
         while len(KEPT_FIGURES) > MAX_KEPT:
@@ -227,22 +229,40 @@ def send_viscose(fig):
             drawn = len(re.sub(r'base64,[^"]*', '', svg)) if any(a['kind'] == 'heat' for ax in fig.axes for a in ax.artists) else len(svg)
     except Exception:
         pass  # another viscose's internals
+    dark = getattr(fig.pal, 'is_dark', False)
     if svg and drawn <= MAX_SVG:
-        send_image('image/svg+xml', svg, figure = True, source = fig, dots = dot_map(fig), redraw = (fig, None))
+        send_image('image/svg+xml', svg, figure = True, source = fig, dots = dot_map(fig), redraw = (fig, None), dark = dark)
     else:
         png = fig.to_png(144.0)
-        send_image('image/png', png, figure = True, source = fig, dots = dot_map(fig), redraw = (fig, None))
+        send_image('image/png', png, figure = True, source = fig, dots = dot_map(fig), redraw = (fig, None), dark = dark)
 
 
 def save_figure(figure, kind, path):
     """Writes a figure the console showed, by the id send_image gave it, as pdf, svg or png, on the command's own turn between
     runs. A viscose Figure as it stands now, through its own writers; an SVG, such as glycowork's annotated volcano, through
-    what annotate_figure saves with, from the glycorender glycowork brought along. PNG at 300 dpi, as both do by default."""
+    what annotate_figure saves with, from the glycorender glycowork brought along. PNG at 300 dpi, as both do by default. A
+    figure the console shows in a palette's dark version is saved in the palette itself, on white, as a file is for a paper or
+    a slide, and an annotated one is annotated again for that."""
+    global SVG_FIGURE, ANNOTATION
     source = KEPT_FIGURES.get(figure)
     if source is None:
         send({'sys': f'That figure is no longer kept: the console keeps the newest {MAX_KEPT}'})
         return
     path = path if path.lower().endswith(f'.{kind}') else f'{path}.{kind}'
+    fig, annotation = REDRAWS.get(figure, (None, None))
+    if fig is not None and getattr(fig.pal, 'is_dark', False) and fig.pal.name.endswith('-dark'):
+        palettes = sys.modules['viscose.palettes']
+        previous, noted = palettes.dark_mode(False), (SVG_FIGURE, ANNOTATION)
+        try:
+            light = fig.in_palette(fig.pal.name[:-5])
+            if annotation is None:
+                source = light
+            else:
+                annotate, args, kwargs = annotation
+                source = annotate(light.to_svg(), *args, **{**kwargs, 'filepath': ''})
+        finally:
+            palettes.dark_mode(*previous)
+            SVG_FIGURE, ANNOTATION = noted
     if not isinstance(source, str):
         source.save(path)
     elif kind == 'svg':
@@ -477,13 +497,16 @@ def svg_figure(svg_data, chem = False, shadow = False, sticker = False):
     fig, SVG_FIGURE = SVG_FIGURE, None
     annotation, ANNOTATION = ANNOTATION, None
     dots = redraw = None
+    # A viscose page in the console's own background color, from a palette's dark version, which needs no cut around it
+    paper = re.search(r'<rect width="[\d.]+" height="[\d.]+" fill="#([0-9A-Fa-f]{6})"', head) if '<metadata>viscose' in head else None
+    dark = bool(paper) and sum(w * int(paper.group(1)[i:i + 2], 16) for w, i in ((0.2126, 0), (0.7152, 2), (0.0722, 4))) < 127.5
     size = re.search(r'<svg[^>]*?\swidth="([\d.]+)[^>]*?\sheight="([\d.]+)', head)
     if fig is not None and '<metadata>viscose' in head and size and abs(float(size.group(2)) - fig.height) < 0.5:  # the figure this SVG came from, as far as one can tell
         dots = dot_map(fig)
         if dots:
             dots['page'] = [float(size.group(1)), float(size.group(2))]
         redraw = (fig, annotation)
-    send_image('image/svg+xml', svg, figure = figure, source = svg if figure else None, dots = dots, redraw = redraw)
+    send_image('image/svg+xml', svg, figure = figure, source = svg if figure else None, dots = dots, redraw = redraw, dark = dark)
 
 
 def swap_function(attr, ours):
@@ -545,8 +568,12 @@ def swap_figure_show(module):
 
 
 def choose_palette(module):
+    """The settings' palette, and viscose's dark versions on the console's background (viscose 0.2.1), as a white page on the
+    dark console was a large white block; an older viscose draws its light palettes, which the page cuts out as stickers."""
     if FIGURE_PALETTE:
         module.set_palette(FIGURE_PALETTE)
+    if FIGURE_PAPER and hasattr(module, 'dark_mode'):
+        module.dark_mode(True, paper = FIGURE_PAPER)
 
 
 class DisplaySwaps:

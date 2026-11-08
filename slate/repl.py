@@ -14,6 +14,7 @@ from slate.system import NO_WINDOW, console_python
 
 CHILD = Path(__file__).with_name('repl_child.py')
 FLUSH_EVERY = 0.05
+PAPER = '#2B2B2B'  # style.css's --bg, the console's background, which viscose's dark palettes draw their page in
 MAX_CHUNK = 200_000
 
 
@@ -61,6 +62,7 @@ class Console:
         env.setdefault('MPLBACKEND', 'module://slate_inline')  # figures in the console (repl_child.py); a backend set by hand wins
         env.setdefault('GLYCOWORK_RICH_DISPLAY', '1')  # GlycoDraw then returns its drawing, which shows itself, rather than a matplotlib figure
         env.setdefault('GLYCOWORK_DARK_DISPLAY', '1')  # and its drawings display, and inline with as_markdown(), as die-cut stickers (glycowork 1.11.1+)
+        env.setdefault('SLATE_FIGURE_PAPER', PAPER)  # viscose figures in their dark versions, on the console's own background
         if self._palette:
             env['SLATE_FIGURE_PALETTE'] = self._palette
         if python and not Path(python).is_file():

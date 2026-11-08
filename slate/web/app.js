@@ -1825,7 +1825,7 @@ function showTable(tab) {
           bars.classList.add('hidden');
           barsLabel.classList.add('hidden');
           for (const m of means.children) m.style.color = '';  // the page's colors for groups, which the plot's palette does not share
-          const img = el('img');
+          const img = el('img', reply.dark ? 'dark' : null);  // on the panel's own background, in the palette's dark version
           img.src = svgUrl(reply.svg);
           plot.append(img);
           if (reply.dots) liveFigure(img, {...reply.dots, plain: true}, tab.path);  // the sample under the mouse, as on a console figure
@@ -2629,12 +2629,13 @@ function appendOut(text, cls) {
 // MAX_IMAGES stay, so a plotting loop cannot fill the page's memory.
 const MAX_IMAGES = 40;
 function appendImage(image) {
-  const {mime, data, width, height, figure, saves, dots, palette, replaces} = image;
+  const {mime, data, width, height, figure, saves, dots, palette, replaces, dark} = image;
   const out = $('console-out');
   const old = replaces && [...out.querySelectorAll('img.plot')].find((i) => i.dataset.saves === replaces);
   if (old) { replaceImage(old, image); return; }
   const atBottom = out.scrollHeight - out.scrollTop - out.clientHeight < 30;
   const img = el('img', figure ? 'plot figure' : 'plot');  // a matplotlib or viscose figure: a die-cut sticker, like the glycan drawings
+  if (dark) img.classList.add('dark');  // viscose's dark version of its palette, drawn on the console's own background, needs no cut
   img.src = `data:${mime};base64,${data}`;
   if (width) img.style.width = width + 'px';
   if (width && height) img.style.aspectRatio = `${width} / ${height}`;  // keeps its place while it decodes, so scrolling does not jump
@@ -2897,7 +2898,7 @@ async function redrawFigure(img, palette) {
 }
 
 // The same figure in its new palette, in the old one's place
-function replaceImage(img, {mime, data, width, height, saves, dots, palette}) {
+function replaceImage(img, {mime, data, width, height, saves, dots, palette, dark}) {
   const live = liveFigures.get(img), {name, nth} = figureMark, marked = figureMark.img === img;
   hideFigureTip();
   img.src = `data:${mime};base64,${data}`;
@@ -2905,6 +2906,7 @@ function replaceImage(img, {mime, data, width, height, saves, dots, palette}) {
   img.style.aspectRatio = width && height ? `${width} / ${height}` : '';
   img.dataset.saves = saves || '';
   img.dataset.palette = palette || '';
+  img.classList.toggle('dark', !!dark);
   img.classList.remove('redrawing');
   if (dots) liveFigure(img, dots, live && live.from);
   else liveFigures.delete(img);

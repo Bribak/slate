@@ -128,11 +128,12 @@ def run(window):
                "class Png(Plain):\n    __module__ = 'viscose.figure'\n"
                "display(Plain(), Png())\n"
                "svg = '<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\">%s<rect width=\"10\" height=\"10\"/></svg>'\n"
-               "swap = sys.modules['__main__'].svg_figure\nswap(svg % '')\nswap(svg % '<metadata>viscose</metadata>')")
+               "swap = sys.modules['__main__'].svg_figure\nswap(svg % '')\nswap(svg % '<metadata>viscose</metadata>')\n"
+               "swap((svg % '<metadata>viscose</metadata>').replace('<rect width=\"10\" height=\"10\"', '<rect width=\"10\" height=\"10\" fill=\"#2B2B2B\"'))")  # a dark palette's page
     js(window, f"(consoleInput.setValue({json.dumps(figures)}), submitConsole(), 1)")
     shown = "[...document.querySelectorAll('#console-out img.plot')].map((i) => i.className + ' ' + i.style.width).join('|')"
-    check('viscose figures get the sticker', until(window, f"(s => s.split('|').length === 4 && s)({shown})"),
-          expect = 'plot 2px|plot figure 1px|plot |plot figure ')
+    check('viscose figures get the sticker, but not on a dark page', until(window, f"(s => s.split('|').length === 5 && s)({shown})"),
+          expect = 'plot 2px|plot figure 1px|plot |plot figure |plot figure dark ')
     live = ("(async () => { const n = document.querySelectorAll('#console-out img.plot').length;"
             " appendImage({mime: 'image/svg+xml', data: btoa('<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"100\"><rect width=\"100\" height=\"100\"/></svg>'), figure: true,"
             " dots: {page: [100, 100], axes: [{x: 'log_{2} <FC>', y: '', dots: [[50, 50, '1.5', '2.5']]}]}});"
