@@ -65,7 +65,11 @@ const rootColor = (i) => (i < 0 ? '#606366' : ROOT_COLORS[i % ROOT_COLORS.length
 
 // ---------------------------------------------------------------- usage log (slate/usage.py: python -m slate.usage)
 
-const usage = {calls: {}, keys: {}, long: [0, 0, 0], events: [], seen: new Set()};
+const usage = {calls: {}, keys: {}, long: [0, 0, 0], events: [], seen: new Set(), hidden: 0};
+// A hidden page (a minimised window) gets its answers only when it shows again, so a call it made just before is timed
+// across the whole absence: 131 s for a set_background and 97 s for a stat_files in the log of 2026-11-12, all at a restore.
+// Such calls count as made, but not in the timings.
+document.addEventListener('visibilitychange', () => { if (document.hidden) usage.hidden++; });
 
 function note(kind, fields) {
   const key = kind + fields.call + fields.message;
@@ -80,13 +84,14 @@ function track(raw) {
     const fn = target[name];
     if (typeof fn !== 'function' || name === 'log_usage') return fn;
     return (...args) => {
-      const t0 = performance.now();
+      const t0 = performance.now(), hidden = usage.hidden + document.hidden;
       const done = (e) => {
-        const ms = performance.now() - t0;
-        const c = usage.calls[name] || (usage.calls[name] = [0, 0, 0, 0]);
-        c[0]++; c[1] += ms; c[2] = Math.max(c[2], ms);
+        const ms = performance.now() - t0, timed = usage.hidden + document.hidden === hidden && !document.hidden;
+        const c = usage.calls[name] || (usage.calls[name] = [0, 0, 0, 0, 0]);
+        c[0]++;
+        if (timed) { c[1] += ms; c[2] = Math.max(c[2], ms); } else c[4]++;
         if (e) { c[3]++; note('api_error', {call: name, message: String(e.message || e).slice(0, 300), stack: e.stack}); }
-        if (ms > 1000 && name !== 'pick_folder') usage.events.push({kind: 'slow', call: name, ms: Math.round(ms)});
+        if (timed && ms > 1000 && name !== 'pick_folder') usage.events.push({kind: 'slow', call: name, ms: Math.round(ms)});
       };
       return Promise.resolve(fn.apply(target, args)).then((r) => { done(); return r; }, (e) => { done(e); throw e; });
     };
@@ -96,8 +101,11 @@ function track(raw) {
 function flushUsage() {
   if (!api || !(Object.keys(usage.calls).length || Object.keys(usage.keys).length || usage.long[0] || usage.events.length)) return;
   const calls = {};
-  for (const [name, [n, total, worst, errors]] of Object.entries(usage.calls)) calls[name] = [n, Math.round(total), Math.round(worst), errors];
-  const batch = [{kind: 'activity', calls, keys: usage.keys, long: usage.long.map(Math.round)}, ...usage.events];
+  for (const [name, [n, total, worst, errors, untimed]] of Object.entries(usage.calls)) {
+    calls[name] = [n, Math.round(total), Math.round(worst), errors];
+    if (untimed) calls[name].push(untimed);  // calls across a hidden page, left out of total and max
+  }
+  const batch = [{kind: 'activity', calls, keys: usage.keys, long: usage.long.map(Math.round), memory: memoryNote()}, ...usage.events];
   Object.assign(usage, {calls: {}, keys: {}, long: [0, 0, 0], events: []});
   api.log_usage(batch).catch(() => {});
 }
@@ -807,14 +815,18 @@ function applyText(tab, text) {
 //   file added about 2 MB for the session. The oldest steps go once a model's steps hold more than UNDO_BYTES: a day of
 //   typing is far less, and the last few outside rewrites stay undoable.
 // Both are Monaco internals, so a Monaco that renames them keeps everything, as before.
-const COMPACT_AT = 1_000_000;  // characters held beyond the text's own length
+// The buffer is compacted once it holds more beyond the text than the text itself, and at least COMPACT_MIN: a fixed
+// 1,000,000 per model (until 2026-11-12) let 50 tabs hold 50 M characters (100 MB as two-byte strings) for nothing, and
+// the renderer still died after 48 and 58 hours. Compacting the biggest file open, 578,000 characters, takes 4-8 ms.
+const COMPACT_MIN = 200_000;  // characters held beyond the text's own length
 const UNDO_BYTES = 4_000_000;
 function trimModel(model) {
   const tree = model._buffer && model._buffer._pieceTree;
   if (tree && Array.isArray(tree._buffers) && typeof tree.normalizeEOL === 'function' && tree._EOLNormalized) {
     let held = 0;
     for (const b of tree._buffers) held += b.buffer.length;
-    if (held > model.getValueLength() + COMPACT_AT) tree.normalizeEOL(tree._EOL);
+    const length = model.getValueLength();
+    if (held > length + Math.max(COMPACT_MIN, length)) tree.normalizeEOL(tree._EOL);
   }
   const stacks = model._undoRedoService && model._undoRedoService._editStacks;
   const past = stacks instanceof Map && (stacks.get(model.uri.toString()) || {})._past;
@@ -828,6 +840,32 @@ function trimModel(model) {
   const shared = past.findIndex((e) => e.type !== 0);  // a step shared with other files (a workspace edit) stays, with all after it
   if (shared >= 0) drop = Math.min(drop, shared);
   if (drop) past.splice(0, drop);
+}
+
+// For the usage log's activity lines: the page's heap and what the models hold: [heap MB, models, text and buffers beyond
+// the text in millions of characters, undo MB]. The renderer still ran out of its 256 MB after 48 and 58 hours with 44-50 tabs (2026-11-08, 11-11), and
+// nothing in the log said what grew. Without --enable-precise-memory-info, Chromium rounds the heap to about 6% and
+// updates it every 20 minutes, which is enough to follow a leak of a few MB an hour. Under 1 ms for 50 models.
+function memoryNote() {
+  if (!monaco) return undefined;
+  const mb = (n) => Math.round(n / 1e5) / 10;
+  let text = 0, held = 0, undo = 0;
+  const models = monaco.editor.getModels();
+  for (const model of models) {
+    const length = model.getValueLength();
+    text += length;
+    const tree = model._buffer && model._buffer._pieceTree;
+    if (tree && Array.isArray(tree._buffers)) {
+      let all = 0;
+      for (const b of tree._buffers) all += b.buffer.length;
+      held += Math.max(0, all - length);
+    }
+    const stacks = model._undoRedoService && model._undoRedoService._editStacks;
+    const past = stacks instanceof Map && (stacks.get(model.uri.toString()) || {})._past;
+    if (Array.isArray(past)) for (const e of past) undo += (e.actual && e.actual._data && e.actual._data.byteLength) || 0;
+  }
+  const heap = performance.memory ? performance.memory.usedJSHeapSize : 0;
+  return [mb(heap), models.length, mb(text), mb(held), mb(undo)];
 }
 
 function renderBanner() {

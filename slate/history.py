@@ -81,8 +81,8 @@ def _keep(path, data):
             if _newest[where] == digest:
                 return  # kept already
         where.mkdir(parents = True, exist_ok = True)
-        (where / 'path.txt').write_text(os.path.abspath(path), encoding = 'utf-8')
-        (where / str(time.time_ns())).write_bytes(old)
+        workspace.write_durably(where / 'path.txt', os.path.abspath(path).encode('utf-8'))
+        workspace.write_durably(where / str(time.time_ns()), old)  # on the disk before the save truncates the file
         _newest[where] = digest
         for version in versions[KEPT - 1:] + [v for v in versions[:KEPT - 1] if now - int(v.name) / 1e9 > MAX_AGE]:
             os.remove(version.path)

@@ -44,6 +44,8 @@ class Api:
         self._window = None
         self._state = state.load()
         usage.enabled = self._state.get('usage_log', True)
+        if state.recovered:
+            usage.record('state_unreadable', recovered = state.recovered)
         self._console = repl.Console(self._console_emit, palette = self._state.get('figure_palette'))
         self._drawer = glycans.Drawer()
         self._opens, self._ready, self._lock = [], False, threading.Lock()

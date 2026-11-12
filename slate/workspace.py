@@ -59,8 +59,18 @@ def write_file(path, text, encoding = 'utf-8', before = None):
         raise ValueError(f"this {encoding} file cannot hold '{text[e.start]}' (line {text.count(chr(10), 0, e.start) + 1})") from None
     if before:
         before(path, data)
-    p.write_bytes(data)  # bytes, so the editor's line endings reach the disk untranslated
+    write_durably(p, data)  # bytes, so the editor's line endings reach the disk untranslated
     return str(p.stat().st_mtime_ns)
+
+
+def write_durably(path, data):
+    """Write `data` (bytes) and have the OS put it on the disk before returning. Windows writes a file's new size at once but
+    its bytes later, so a hard reset in between leaves a file of NUL bytes: on 2026-11-12 one right after a save did that to
+    the saved file, slate's local-history copy of its old version, and state.json. 2 ms instead of 0.5 for 100 KB."""
+    with open(path, 'wb') as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
 
 
 def stat_files(paths):

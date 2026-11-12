@@ -217,7 +217,7 @@ def answer(msg, GlycoDraw, tools):
             return {'error': f'{type(e).__name__}: {e}'[:300]}
     if op == 'groups':
         try:
-            return group_plot(msg['groups'], msg.get('palette'), msg.get('names'))
+            return group_plot(msg['groups'], msg.get('palette'), names = msg.get('names'))
         except Exception as e:
             return {'error': f'{type(e).__name__}: {e}'[:300]}
     if op == 'check':

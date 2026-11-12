@@ -6,6 +6,9 @@ under `## Unreleased`; the version bump renames it.
 
 ## Unreleased
 
+- Every save reaches the disk before slate reports it done, so a crash or hard reset right after saving leaves your file as you saved it, along with its local history.
+- Your session (open tabs, folders, and settings) survives a hard reset: slate keeps a backup of it and restores from it when needed.
+- Open tabs give memory back sooner after files are rewritten outside slate, for steadier sessions that run for days.
 - Point at a dot of a box, strip, or violin plot from viscose 0.2 to read its group, its value, and the sample it is, from the plot's `names`; with swarms and plots laid across the page too. The table panel's box plot answers the same way: point at a sample to read its name, group, and value.
 
 ## 0.3.1 (2026-11-06)
