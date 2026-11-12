@@ -12,6 +12,7 @@ Runs an isolated session (a temporary folder with its own state.json and a small
 never touched, and removed again at the end. .github/workflows/smoke.yml runs it on GitHub's macOS, Windows and Ubuntu machines (Ubuntu under Xvfb),
 where nobody can watch the window; it is how the macOS and Linux sides are checked from a Windows desk. Each probe waits at most 60 s for the page.
 """
+import importlib.util
 import json
 import shutil
 import sys
@@ -221,11 +222,24 @@ def run(window):
     check('an open folder holding viscose counts', js(window, f"api.has_viscose(tableCwd(S.active), [{json.dumps(str(HOME / 'checkout'))}])"), expect = True)
     (HOME / 'checkout' / 'viscose' / 'figure.py').write_text('def linkage(data):\n    pass\n', encoding = 'utf-8')
     check('a viscose with its own linkage says so', js(window, f"api.has_viscose(tableCwd(S.active), [{json.dumps(str(HOME / 'checkout'))}])"), expect = 'linkage')
+    # Glyphs need viscose's register_glyphs and a glycowork beside it, for GlycoDraw
+    (HOME / 'checkout' / 'viscose' / 'text.py').write_text('def register_glyphs(name, maker):\n    pass\n', encoding = 'utf-8')
+    check('glyphs need glycowork too', js(window, f"api.has_viscose(tableCwd(S.active), [{json.dumps(str(HOME / 'checkout'))}])"),
+          expect = 'glyphs' if importlib.util.find_spec('glycowork') else 'linkage')  # the runners have none; a lab machine's Python may
+    (HOME / 'checkout' / 'glycowork').mkdir()
+    (HOME / 'checkout' / 'glycowork' / '__init__.py').write_text('', encoding = 'utf-8')
+    check('a viscose with glyphs and glycowork says so', js(window, f"api.has_viscose(tableCwd(S.active), [{json.dumps(str(HOME / 'checkout'))}])"), expect = 'glyphs')
+    glyphs = "glyphs = 'glycan', " if has == 'glyphs' else ''  # where this machine's Python has viscose with glyphs and glycowork
     typed = ("(() => { const run = runTyped; let code = ''; runTyped = (c) => { code = c; };"
              " [...document.querySelectorAll('#table-view .tv-bar button')].find((b) => b.textContent.includes('Cluster')).click(); runTyped = run;"
              " return code.split('\\n').filter((l) => /read_csv|clustermap/.test(l)).map((l) => l.replace(/r'[^']*'/, 'PATH')); })()")
     check('Cluster writes its code', js(window, typed), expect = ["df = pd.read_csv(PATH, index_col = 0).select_dtypes('number')",
-                                                                 "fig, ax = vc.clustermap(z, figsize = (8, 3.3), xlabel = 'Samples', ylabel = 'Glycans', colorbar_label = 'z-score')"])
+                                                                 f"fig, ax = vc.clustermap(z, figsize = (8, 3.3), {glyphs}xlabel = 'Samples', ylabel = 'Glycans', colorbar_label = 'z-score')"])
+    # With glyphs, rows show as drawings up to CLUSTER_GLYPHS whatever their names' length, and the text rule takes over past it
+    rule = ("(() => { const run = runTyped, codes = []; runTyped = (c) => { codes.push(c.split('\\n').find((l) => l.includes('clustermap'))); };"
+            " clusterTable(S.active, 100, 12, 0, false, 140, 'glyphs'); clusterTable(S.active, 101, 12, 0, false, 140, 'glyphs'); runTyped = run;"
+            " return codes.map((l) => [l.includes(\"glyphs = 'glycan'\"), l.includes('yticklabels = False')]); })()")
+    check('Cluster draws glyph rows up to its cap', js(window, rule), expect = [[True, False], [False, True]])
     # viscose is not on the runners, so a stand-in map, in cell_map's form: 2 x 2 cells over the middle of the figure
     grid = ("(async () => { const n = document.querySelectorAll('#console-out img.plot').length, values = btoa(String.fromCharCode(...new Uint8Array(new Float32Array([1.5, NaN, -2, 3]).buffer)));"
             " appendImage({mime: 'image/svg+xml', data: btoa('<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"100\"><rect width=\"100\" height=\"100\"/></svg>'), figure: true,"

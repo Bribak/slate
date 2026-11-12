@@ -1725,10 +1725,10 @@ function showTable(tab) {
     head.append(analyze);
     if (body.length > 1) {
       const cluster = el('button', 'hidden', '▦ Cluster');  // only once the project's Python turns out to have viscose
-      let own = false;  // whether that viscose clusters by itself, without scipy
-      api.has_viscose(tableCwd(tab), S.roots).then((has) => { cluster.classList.toggle('hidden', !has); own = has === 'linkage'; }, () => {});
+      let can = true;  // what that viscose can do: 'linkage' clusters by itself, without scipy, and 'glyphs' also draws glycans as labels
+      api.has_viscose(tableCwd(tab), S.roots).then((has) => { cluster.classList.toggle('hidden', !has); can = has; }, () => {});
       cluster.title = 'A clustered heatmap of each glycan\'s z-scores across the samples, in the console. Point at a cell for its glycan and value, click for its row';
-      cluster.onclick = () => clusterTable(tab, body.length, samples.length, glycanCol, body.some((r) => numeric.some((on, c) => on && header[c] && !isNumber(r[c] || ''))), Math.max(...sample.map((r) => (r[glycanCol] || '').length)), own);
+      cluster.onclick = () => clusterTable(tab, body.length, samples.length, glycanCol, body.some((r) => numeric.some((on, c) => on && header[c] && !isNumber(r[c] || ''))), Math.max(...sample.map((r) => (r[glycanCol] || '').length)), can);
       head.append(cluster);
     }
   }
@@ -2589,17 +2589,25 @@ function analyzeTable(tab, samples) {
 // glycan over CLUSTER_NAME characters (of the first 300 rows): an N-glycan's name would widen the page threefold and squeeze
 // the heatmap into a third of it, and many names thin out to a few anyway, while hovering shows each one. The color scale
 // stops at 3 from 11 samples on, where one outlier could otherwise pale all the rest; fewer samples cannot reach it. Missing
-// values stay empty, and count as the glycan's mean for clustering, through viscose's own linkage where it has one (`own`, from
-// 0.1.3 on) and scipy's before. Past CLUSTER_ROWS only the most variable glycans go in, as the optimal leaf order takes 3 s at
-// 2,000 and 35-42 s at 5,000 in viscose 0.1.3 (20 s and 15 minutes in scipy). A short table gets a shorter figure, whose cells
-// would otherwise stand taller than the console.
-const CLUSTER_LABELS = 50, CLUSTER_NAME = 90, CLUSTER_ROWS = 1000;
-function clusterTable(tab, rows, samples, glycanCol, missing, longest, own) {
+// values stay empty, and count as the glycan's mean for clustering, through viscose's own linkage where it has one (`can`
+// 'linkage' or 'glyphs', from 0.1.3 on) and scipy's before. Past CLUSTER_ROWS only the most variable glycans go in, as the
+// optimal leaf order takes 3 s at 2,000 and 35-42 s at 5,000 in viscose 0.1.3 (20 s and 15 minutes in scipy). A short table
+// gets a shorter figure, whose cells would otherwise stand taller than the console. Where viscose draws glyphs (`can`
+// 'glyphs': viscose 0.3.0 with glycowork), up to CLUSTER_GLYPHS rows show their glycans as SNFG drawings, long names too, and
+// the text rule above applies only past that or without glyphs. The page grows with the drawings, which stagger into two
+// columns within viscose's threefold limit: all 91 colorectal N-glycans show on 21-24 in, and up to 100 of them; the
+// bulkiest multi-antennary N-glycans show every other one from about 70 rows, tied to their rows by leaders, where text
+// would show none. Past 100 rows half or fewer would show. All 91 measured 330-610 KB of SVG without images, light or dark,
+// under MAX_SVG. Labels GlycoDraw cannot draw stay text.
+const CLUSTER_LABELS = 50, CLUSTER_NAME = 90, CLUSTER_ROWS = 1000, CLUSTER_GLYPHS = 100;
+function clusterTable(tab, rows, samples, glycanCol, missing, longest, can) {
   if (isDirty(tab)) { toast('Save the table first: pandas reads it from the file'); return; }
   const delim = delimiterOf(tab.path, tab.model.getLineContent(1)), path = /['\n]/.test(tab.path) || tab.path.endsWith('\\') ? JSON.stringify(tab.path) : `r'${tab.path}'`;
   const sep = delim === ',' ? '' : `, sep = '${delim === '\t' ? '\\t' : delim}'`;
-  const options = [...(rows < 20 ? [`figsize = (8, ${(Math.max(rows, 3) * 0.25 + 2.5).toFixed(1)})`] : []), ...(samples > 10 ? ['vmin = -3', 'vmax = 3'] : []), ...(rows > CLUSTER_LABELS || longest > CLUSTER_NAME ? ['yticklabels = False'] : []), "xlabel = 'Samples', ylabel = 'Glycans', colorbar_label = 'z-score'"].join(', ');
-  const code = ['import pandas as pd', 'import viscose as vc', ...(missing && !own ? ['from scipy.cluster.hierarchy import linkage'] : []),
+  const own = can === 'linkage' || can === 'glyphs', glyphs = can === 'glyphs' && rows <= CLUSTER_GLYPHS;
+  const options = [...(rows < 20 ? [`figsize = (8, ${(Math.max(rows, 3) * 0.25 + 2.5).toFixed(1)})`] : []), ...(samples > 10 ? ['vmin = -3', 'vmax = 3'] : []), ...(glyphs ? ["glyphs = 'glycan'"] : rows > CLUSTER_LABELS || longest > CLUSTER_NAME ? ['yticklabels = False'] : []), "xlabel = 'Samples', ylabel = 'Glycans', colorbar_label = 'z-score'"].join(', ');
+  // glycowork's GlycoDraw draws the glyphs, and importing it sets glycowork's palette, which would otherwise change only after this first figure
+  const code = ['import pandas as pd', 'import viscose as vc', ...(glyphs ? ['import glycowork.motif.draw  # the glycans, and their palette'] : []), ...(missing && !own ? ['from scipy.cluster.hierarchy import linkage'] : []),
     `df = pd.read_csv(${path}${sep}, index_col = ${glycanCol}).select_dtypes('number')`,
     ...(rows > CLUSTER_ROWS ? [`df = df[df.var(axis = 1).rank(ascending = False, method = 'first') <= ${CLUSTER_ROWS}]  # the most variable glycans`] : []),
     'z = df.sub(df.mean(axis = 1), axis = 0).div(df.std(axis = 1).replace(0, 1), axis = 0)',

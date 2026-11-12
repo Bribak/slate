@@ -136,7 +136,8 @@ def dot_map(fig):
         cells = cell_map(fig, np)
         axes = []
         for ax in fig.axes:
-            names = {(a['x'], a['y']): a['s'] for a in ax.artists if a['kind'] == 'text'}
+            # viscose 0.3's direct labels sit at a line's last point, and name its series, not that point
+            names = {(a['x'], a['y']): a['s'] for a in ax.artists if a['kind'] == 'text' and not a.get('direct')}
             x0, y0, w, h = ax.rect
             dots = []
             for a in ax.artists:
@@ -144,8 +145,10 @@ def dot_map(fig):
                     lefts, ups = ax.page(a['x'], a['y'])
                     own = a.get('names')
                     own = own.tolist() if own is not None else [None] * len(lefts)
-                    for x, y, left, up, mine in zip(a['x'].tolist(), a['y'].tolist(), lefts.tolist(), ups.tolist(), own):
-                        if x0 <= left <= x0 + w and y0 <= up <= y0 + h:  # NaN compares false
+                    # viscose 0.3 draws crowded points as a density field, whose hidden points are no dots of their own
+                    hidden = ax.hidden(a).tolist() if hasattr(ax, 'hidden') else [False] * len(lefts)
+                    for x, y, left, up, mine, gone in zip(a['x'].tolist(), a['y'].tolist(), lefts.tolist(), ups.tolist(), own, hidden):
+                        if x0 <= left <= x0 + w and y0 <= up <= y0 + h and not gone:  # NaN compares false
                             name = names.get((x, y)) if mine is None else str(mine)
                             dots.append([round(left, 1), round(fig.height - up, 1), f'{x:.4g}', f'{y:.4g}'] + ([name] if name else []))
                 elif a['kind'] in ('box', 'violin') and 'groups' in a:  # viscose 0.2's group points, at their spread or swarm places
@@ -559,10 +562,10 @@ def swap_figure_show(module):
     figure, as annotate_figure only hands on text and svg_figure needs the figure for its dot map."""
     to_svg = module.Figure.to_svg
 
-    def noted(self):
+    def noted(self, *args, **kwargs):
         global SVG_FIGURE
         SVG_FIGURE = self
-        return to_svg(self)
+        return to_svg(self, *args, **kwargs)  # save hands on themes and interactive (viscose 0.3.0)
     module.Figure.show = lambda self, dpi = 144.0, viewer = True: send_viscose(self)
     module.Figure.to_svg = noted
 
