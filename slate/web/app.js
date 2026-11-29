@@ -79,6 +79,8 @@ function note(kind, fields) {
 }
 
 // The API with every call timed: count, total ms, max ms and failures per method, plus each call slower than a second.
+// A call or long task over ASLEEP spanned a sleeping machine, and is left out of the timings as a hidden page's is.
+const ASLEEP = 60000;
 function track(raw) {
   return new Proxy(raw, {get(target, name) {
     const fn = target[name];
@@ -86,7 +88,7 @@ function track(raw) {
     return (...args) => {
       const t0 = performance.now(), hidden = usage.hidden + document.hidden;
       const done = (e) => {
-        const ms = performance.now() - t0, timed = usage.hidden + document.hidden === hidden && !document.hidden;
+        const ms = performance.now() - t0, timed = usage.hidden + document.hidden === hidden && !document.hidden && ms < ASLEEP;
         const c = usage.calls[name] || (usage.calls[name] = [0, 0, 0, 0, 0]);
         c[0]++;
         if (timed) { c[1] += ms; c[2] = Math.max(c[2], ms); } else c[4]++;
@@ -118,6 +120,7 @@ addEventListener('unhandledrejection', (e) => dropped(e.reason) || note('js_erro
 try {
   new PerformanceObserver((list) => {
     for (const t of list.getEntries()) {
+      if (t.duration > ASLEEP) continue;  // the machine slept mid-task: 206,510 ms on 2026-11-20, with nothing slow in the page
       usage.long[0]++;  // tasks over 50 ms on the page's thread, which delay keystrokes and frames
       if (t.duration > 200) usage.long[1]++;
       usage.long[2] = Math.max(usage.long[2], t.duration);
@@ -3474,6 +3477,19 @@ function showDiff(original, modified, {title = '', language = 'plaintext', actio
     if (change) view.getModifiedEditor().revealLineInCenter(Math.max(change.modifiedStartLineNumber, 1));
   });
   const close = () => {
+    // Monaco 0.52 keeps every diff editor after dispose(): its code editor service lists each one made (addDiffEditor) and
+    // has no removeDiffEditor, so it never fires onDiffEditorRemove, on which the keybinding service lets go of the diff
+    // editor's container (and with it this box, its buttons, and this function's models); and the theme service keeps a
+    // listener of each. So each closed diff view kept both models with every line's tokens, 1.5 MB for prediction.py after
+    // forced garbage collection, and Diff on each finding of a change file filled the page's heap until the renderer died
+    // (2026-11-28). removeDiffEditor's work is done here; setModel(null) cuts the theme listener off from the models. The
+    // service's fields are internal: a Monaco that renames them keeps the diff editors, as before.
+    const service = editor._codeEditorService, listed = service && service._diffEditors;
+    view.setModel(null);
+    if (listed && listed[view.getId()] === view) {
+      delete listed[view.getId()];
+      if (service._onDiffEditorRemove) service._onDiffEditorRemove.fire(view);
+    }
     view.dispose(); left.dispose(); right.dispose(); box.remove(); removeEventListener('keydown', esc, true);
     // Each new Monaco editor makes the page-wide hover factory use its own services, and the diff editor's inner editors
     // use the diff editor's, which dispose() ends: every widget built afterwards (the find widget on the session's first
