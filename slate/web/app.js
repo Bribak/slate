@@ -1255,6 +1255,24 @@ function glycanFull(glycan) {
   return glycans.full.get(glycan);
 }
 
+// A glycan set in the SNFG font as a PNG at twice its size, for the hover, whose Markdown keeps no class or font: {url, size}
+// in CSS pixels. The outlines and bonds in the editor's text color, as the font sets them in the text's.
+async function snfgPicture(glycan, px = 28) {
+  const font = `${px}px 'slate snfg'`;
+  await document.fonts.load(font, glycan);
+  const canvas = el('canvas'), c = canvas.getContext('2d');
+  c.font = font;
+  const w = Math.ceil(c.measureText(glycan).width) + 4, h = Math.ceil(px * 1.5);
+  canvas.width = w * 2;
+  canvas.height = h * 2;
+  c.scale(2, 2);
+  c.font = font;
+  c.fillStyle = '#A9B7C6';
+  c.textBaseline = 'middle';
+  c.fillText(glycan, 2, h / 2);
+  return {url: canvas.toDataURL('image/png'), size: [w, h]};
+}
+
 function fullDrawing(r) {
   if (!r || !r.svg) return null;
   const [x, y, w, h] = viewBox(r.svg);
@@ -1287,12 +1305,15 @@ function drawnGlycan(glycan) {
   return d;
 }
 
+// Each glycan's drawing after its string; where GlycoDraw cannot draw (no glycowork for the drawing process), the glycan
+// itself set in the SNFG font, which needs nothing but the page
 function showGlycans(found) {
-  glycans.decorations.set(found.filter((f) => glycans.drawn.get(f.glycan)).map((f) => ({
+  const text = glycans.noProcess;
+  glycans.decorations.set(found.filter((f) => text || glycans.drawn.get(f.glycan)).map((f) => ({
     range: new monaco.Range(f.line, f.end, f.line, f.end),
     options: {description: 'glycan', showIfCollapsed: true,  // without showIfCollapsed, Monaco drops injected text at an empty range
-      after: {content: '​', inlineClassName: 'glycan ' + drawnGlycan(f.glycan).cls, inlineClassNameAffectsLetterSpacing: true,
-        cursorStops: monaco.editor.InjectedTextCursorStops.None}},
+      after: {content: text ? f.glycan : '​', inlineClassName: text ? 'glycan-text' : 'glycan ' + drawnGlycan(f.glycan).cls,
+        inlineClassNameAffectsLetterSpacing: true, cursorStops: monaco.editor.InjectedTextCursorStops.None}},
   })));
 }
 
@@ -1303,11 +1324,10 @@ const refreshGlycans = debounce(async () => {
   const all = glycans.off || !model || !ranges.length ? null : glycansOn(model, Math.max(1, first - 30), Math.min(model.getLineCount(), last + 30), (first + last) / 2);
   if (!all) { glycans.decorations.clear(); glycans.colors.clear(); return; }
   glycans.colors.set(all.filter((f) => !f.id).flatMap((f) => snfgRuns(f.line, f.from, f.glycan)));
-  if (glycans.noProcess) return;
   resolveIds(all.filter((f) => f.id && f.glycan === undefined).map((f) => f.id));
   const found = all.filter((f) => f.glycan);
   showGlycans(found);
-  if (await drawGlycans(found.map((f) => f.glycan)) && editor.getModel() === model) refreshGlycans();
+  if (!glycans.noProcess && await drawGlycans(found.map((f) => f.glycan)) && editor.getModel() === model) refreshGlycans();
 }, 150);
 
 // Asks for the drawings of glycans not drawn yet; true when new ones came. Shared by the editor and the table view.
@@ -1319,9 +1339,10 @@ async function drawGlycans(list) {
   try { drawn = await api.glycans(missing, S.roots); } catch (e) { drawn = {error: errMsg(e)}; }
   missing.forEach((g) => glycans.waiting.delete(g));
   if (drawn.error) {
-    glycans.noProcess = true;  // the colours stay: they need no glycowork
-    glycans.decorations.clear();
-    toast(`No glycan drawings this session: ${drawn.error}`);
+    glycans.noProcess = true;  // the colours stay, and the glycans are set in the SNFG font: neither needs glycowork
+    toast(`Glycans are set in the SNFG font this session, as GlycoDraw could not start: ${drawn.error}`);
+    refreshGlycans();
+    if ($('table-view')) table.refresh();
     return false;
   }
   for (const [g, svgs] of Object.entries(drawn)) glycans.drawn.set(g, svgs && glycanDrawing(svgs));
@@ -1358,7 +1379,15 @@ function setupGlycans(saved) {
   editor.onDidLayoutChange(refreshGlycans);
   const hover = {
     async provideHover(model, position) {
-      const f = glycans.off || glycans.noProcess ? null : (glycansOn(model, position.lineNumber, position.lineNumber) || []).find((g) => position.column >= g.start && position.column <= g.end);
+      const f = glycans.off ? null : (glycansOn(model, position.lineNumber, position.lineNumber) || []).find((g) => position.column >= g.start && position.column <= g.end);
+      if (f && f.glycan && glycans.noProcess) {  // no GlycoDraw: the glycan large in the SNFG font, and a table row's bars
+        const bars = TABLE_TAB.test(model.uri.path) ? rowBars(model, f.line) : '';
+        const {url, size} = await snfgPicture(f.glycan);
+        const scale = Math.min(1, 480 / size[0]);
+        return {range: new monaco.Range(f.line, f.start, f.line, f.end),
+          contents: [...(f.id ? [{value: `**${f.id}** · \`${f.glycan}\``}] : []),
+            {value: `![SNFG symbols](${url}|width=${Math.round(size[0] * scale)},height=${Math.round(size[1] * scale)})`}, ...(bars ? [{value: bars}] : [])]};
+      }
       const d = f && glycans.drawn.get(f.glycan);
       if (!d) return null;
       // A process busy with a motif search answers late: the hover then shows the sticker, and the card if it came
@@ -1550,7 +1579,9 @@ function setupGlycanTyping() {
       // Filtered here by what is typed, and every item scores the same in Monaco's own filter (filterText starts with it),
       // so the most frequent comes first: Monaco's fuzzy score put the rare exact 'Neu' above Neu5Ac
       const suggestions = glycanChoices(counts, ctx).filter(([name]) => name.startsWith(ctx.typed)).map(([name, p], i) => ({
-        label: {label: name, description: `${share(p)} ${where}`}, filterText: ctx.typed + name, sortText: String(i).padStart(4, '0'), range,
+        // a residue's symbol in the SNFG font (style.css sets every suggestion's detail in it: no other suggestion has one); a
+        // linkage gets none, as a bond's label is too small to read at this size
+        label: {label: name, ...(ctx.kind === 'link' ? {} : {detail: name}), description: `${share(p)} ${where}`}, filterText: ctx.typed + name, sortText: String(i).padStart(4, '0'), range,
         kind: ctx.kind === 'link' ? monaco.languages.CompletionItemKind.Operator : monaco.languages.CompletionItemKind.Struct,
         insertText: ctx.kind === 'link' ? `${name})` : name,
         ...(ctx.kind === 'link' ? {command: {id: 'slate.glycanSuggest', title: 'Suggest the next residue'}} : {}),
@@ -1799,6 +1830,7 @@ function showTable(tab) {
           const g = glycanOf(v), d = g && glycans.drawn.get(g);
           if (g) want.push(g); else if (/^G\d{5}[A-Z]{2}$/.test(v.trim()) && !glycans.ids.has(v.trim())) ids.push(v.trim());
           if (d) inner = `<span class="glycan ${d.cls}"></span>${inner}`;
+          else if (g && glycans.noProcess && !glycans.off) inner = `<span class="glycan snfg">${escapeHtml(g)}</span>${inner}`;  // no GlycoDraw: the SNFG font
         }
         html.push(`<div class="tv-cell${numeric[c] ? ' num' : ''}${c === glycanCol ? ' gly' : ''}" style="left:${lefts[c]}px;width:${widths[c]}px" title="${escapeHtml(v)}">${inner}</div>`);
       }
@@ -1827,7 +1859,12 @@ function showTable(tab) {
     side.append(close, title);
     if (g && g !== (cells[glycanCol] || '').trim()) side.append(el('div', 'tv-sub', g));
     const picture = el('div', 'tv-drawing'), card = el('div', 'tv-card');
-    if (g && !glycans.off && !glycans.noProcess) side.append(picture, card);
+    if (g && !glycans.noProcess && !glycans.off) side.append(picture, card);
+    else if (g && !glycans.off) {  // no GlycoDraw: the SNFG font, wrapping after a linkage as the panel needs
+      const set = el('div', 'tv-drawing snfg');
+      set.innerHTML = escapeHtml(g).replace(/\)(?!\])/g, ')<wbr>');
+      side.append(set);
+    }
     const values = [];
     for (let c = 0; c < ncol; c++) if (numeric[c] && isNumber(cells[c] || '')) values.push([header[c] || `column ${c + 1}`, +cells[c]]);
     if (values.length) {
@@ -2426,6 +2463,7 @@ async function runSearch() {
     const lead = m.text.slice(0, m.start).replace(/^\s+/, '');
     const shift = lead.length > 40 ? lead.length - 40 : 0;
     row.innerHTML = `<span class="ln">${m.line}</span>${escapeHtml(lead.slice(shift))}<mark>${escapeHtml(m.text.slice(m.start, m.end))}</mark>${escapeHtml(m.text.slice(m.end))}`;
+    if (search.glycan) row.append(el('div', 'snfg sr-glycan', m.text.slice(m.start, m.end)));  // the glycan that holds it, in the SNFG font
     row.addEventListener('click', () => openFile(m.path, {line: m.line, col: m.start + 1, endCol: m.end + 1}));
     results.append(row);
   }
@@ -3011,6 +3049,10 @@ function showFigureTip(img, r, dot, axis, sx, sy, target) {
       drawing.addEventListener('load', place, {once: true});
       picture.append(drawing);
     });
+  } else if (glycan && GLYCAN_NAME.test(glycan) && !glycans.off) {  // no GlycoDraw: the SNFG font, wrapping after a linkage
+    picture.className = 'figure-tip-drawing snfg';
+    picture.innerHTML = escapeHtml(glycan).replace(/\)(?!\])/g, ')<wbr>');
+    place();
   }
 }
 

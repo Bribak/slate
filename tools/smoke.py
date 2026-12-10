@@ -110,6 +110,16 @@ def run(window):
     check('platform seen by the page', json.loads(js(window, 'JSON.stringify([S.mac, S.linux, S.sep])') or 'null'), expect = [MAC, LINUX, '\\' if WINDOWS else '/'])
     colors = "S.active.model.getAllDecorations().map((d) => d.options.inlineClassName).filter((c) => /^snfg-(purple|yellow|blue)$/.test(c || '')).length"
     check('glycan residues in SNFG colours', until(window, colors, wait = 10), expect = 3)  # page only, so without glycowork too; only the front file has them
+    # GlycoDraw's sticker where glycowork is, else (the runners) the glycan set in the SNFG font, which this also loads
+    drawn = ("S.active.model.getAllDecorations().map((d) => d.options.after && d.options.after.inlineClassName)"
+             ".filter((c) => c === 'glycan-text' || /^glycan /.test(c || '')).length")
+    check('the glycan drawn after its string', until(window, drawn, wait = 20), expect = 1)
+    # and drawn in a form a browser shows: glycowork 1.12's stickers named role="img" twice, which left every slot blank
+    decodes = ('Promise.all([...glycans.drawn.values()].filter(Boolean).map((d) => new Promise((ok) => {'
+               ' const im = new Image(); im.onload = () => ok(im.naturalWidth > 0); im.onerror = () => ok(false);'
+               ' im.src = d.style.textContent.match(/url\\("([^"]+)"\\)/)[1]; }))).then((r) => r.every(Boolean) && 1)')
+    check('the glycan drawings decode', until(window, decodes, wait = 10), expect = 1)
+    check('the SNFG font is served', until(window, "document.fonts.load(\"17px 'slate snfg'\", 'Gal').then((f) => f.length)", wait = 10), expect = 1)
     check('lint marks the SyntaxWarning', until(window, "S.active.linted && (S.active.markers || []).some((m) => m.line === 7) && 1"), expect = 1)  # also style findings where a glycowork checkout is
     check('a checker that is only a script is left alone', until(window, f"api.lint({json.dumps(str(SCRIPTED))}, 'x = 1\\n', false).then((r) => r.note.includes('only a script') && 1)", wait = 10), expect = 1)
     check('cells marked', js(window, "S.active.model.getAllDecorations().filter((d) => d.options.className === 'cell-head').length"), expect = 2)

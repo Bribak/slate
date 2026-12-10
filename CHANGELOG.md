@@ -6,6 +6,14 @@ under `## Unreleased`; the version bump renames it.
 
 ## Unreleased
 
+## 0.3.3 (2026-12-09)
+
+- Glycans show in SNFG even without glycowork: slate sets them in Pyranova SNFG, a color font of SNFG symbols, after each glycan string, in the table view, and in the hover.
+- Suggestions while you type a glycan show each monosaccharide's SNFG symbol.
+- Search by motif shows each matching glycan in SNFG symbols under its line, alternative linkages such as `b1-3/4` and `a2-3/6` as labeled bonds too.
+- Glycans set in SNFG symbols show modifications such as `6S` and `9Ac` as bold labels over their symbol, as GlycoDraw draws them, and linkages typed with α or β as bonds.
+- Glycan drawings show again with glycowork 1.12: its stickers were SVGs that browsers refuse, which left the editor, hovers, tables, figure tips, and the console without drawings.
+
 ## 0.3.2 (2026-11-29)
 
 - Every save reaches the disk before slate reports it done, so a crash or hard reset right after saving leaves your file as you saved it, along with its local history.

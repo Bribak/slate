@@ -30,6 +30,7 @@ import time
 import types
 import warnings
 from importlib import resources
+from repl_child import one_role
 
 REAL_OUT = sys.stdout
 MATCH_LIMIT = 15  # seconds a motif search may take before it answers with what it has
@@ -240,6 +241,7 @@ def main():
     try:
         import glycowork
         from glycowork.motif.draw import GlycoDraw
+        one_role(sys.modules['glycowork.motif.draw'])
     except Exception as e:
         send({'error': f'{type(e).__name__}: {e}'})
         return

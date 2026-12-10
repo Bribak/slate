@@ -519,10 +519,28 @@ def swap_function(attr, ours):
     return swap
 
 
+ROLE_TWICE = re.compile(r'(<svg\b[^>]*? role="img")([^>]*?) role="img"')
+
+
+def one_role(module):
+    """glycowork 1.12.0 and 1.12.1 name role="img" twice on the root of a sticker's or a shadow's SVG, once their own and
+    once glycorender's, and an attribute named twice is invalid XML, which no browser draws: their
+    GlycanDrawing.as_standalone_svg, which save_svg and as_markdown call, keeps the first. glycowork's own fix is
+    glycowork/.claude/changes/2026-12-09-sticker-svg-duplicate-role.md; a glycowork with it passes through unchanged."""
+    cls = vars(module).get('GlycanDrawing')
+    standalone = getattr(cls, 'as_standalone_svg', None)
+    if standalone is not None and not getattr(standalone, 'one_role', False):
+        def first_role(self, *args, **kwargs):
+            return ROLE_TWICE.sub(r'\1\2', standalone(self, *args, **kwargs), 1)
+        first_role.one_role = True
+        cls.as_standalone_svg = first_role
+
+
 def swap_glycowork_draw(module):
-    """svg_figure for display_svg_with_matplotlib, and annotate_figure noted, as drawing a figure in another palette means
-    annotating it again, with the arguments only get_volcano knew."""
+    """svg_figure for display_svg_with_matplotlib, stickers a browser draws (one_role), and annotate_figure noted, as
+    drawing a figure in another palette means annotating it again, with the arguments only get_volcano knew."""
     swap_function('display_svg_with_matplotlib', svg_figure)(module)
+    one_role(module)
     annotate = vars(module).get('annotate_figure')
     if callable(annotate):
         def noted(svg_input, *args, **kwargs):

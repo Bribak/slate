@@ -14,6 +14,10 @@
   --ui: 'Segoe UI', system-ui, sans-serif;
 }
 
+/* Pyranova SNFG (glycorender's, by Daniel): IUPAC-condensed typed in it sets as SNFG symbols and bonds, outlines in the
+   text's color. Fetched only once something is set in it. */
+@font-face { font-family: 'slate snfg'; src: url('PyranovaSNFG-Regular.ttf') format('truetype'); font-display: block; }
+
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg); font: 13px var(--ui); }
 button { font: inherit; color: var(--fg); background: none; border: 1px solid transparent; border-radius: 3px; padding: 2px 8px; cursor: pointer; }
@@ -68,6 +72,7 @@ kbd { font: 11px var(--ui); background: var(--panel); border: 1px solid var(--bo
 .sr-line:hover { background: var(--hover); }
 .sr-line .ln { color: #606366; margin-right: 8px; }
 .sr-line mark { background: #32593D; color: var(--fg); }
+.sr-line .sr-glycan { font-size: 15px; line-height: 24px; color: var(--fg); overflow: hidden; text-overflow: clip; }
 
 /* tabs and editor */
 #main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -102,7 +107,12 @@ kbd { font: 11px var(--ui); background: var(--panel); border: 1px solid var(--bo
 .glycan.sticker { height: 20px; margin-left: 1px; }  /* on the baseline of its zero-width space it fills the line exactly */
 .glycan.chip { height: 16px; padding: 1px 3px; margin-left: 4px; vertical-align: -4px; border-radius: 3px;
   background-color: #E4E4E4; background-origin: content-box; background-clip: padding-box; }
-#empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--fg-dim); background: var(--bg); }
+/* a glycan set in Pyranova SNFG (app.js, snfg): after its string where GlycoDraw cannot draw, beside a suggestion's residue or
+   linkage, under a motif search's match. The font's lookups also run under ccmp and rlig, so Monaco's switched-off ligatures
+   leave its symbols alone. */
+.snfg, .glycan-text, .suggest-widget .signature-label { font-family: 'slate snfg'; white-space: nowrap; }
+.glycan-text { font-size: 17px; margin-left: 6px; }
+.suggest-widget .signature-label { font-size: 16px; opacity: 1; margin-left: 4px; }  /* Monaco dims it to 0.6: the colors would pale */#empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--fg-dim); background: var(--bg); }
 
 /* console */
 .sash-h { height: 4px; cursor: row-resize; background: var(--panel-dark); flex: none; }
@@ -241,6 +251,8 @@ select:focus { border-color: var(--accent); }
 .tv-close { position: absolute; top: 6px; right: 6px; }
 .tv-title { font: 12px var(--mono); color: #6A8759; word-break: break-all; padding-right: 26px; }
 .tv-sub { font: 12px var(--mono); color: var(--fg-dim); word-break: break-all; margin-top: 4px; }
+.tv-cell .glycan.snfg { height: 20px; line-height: 20px; font-size: 15px; overflow: hidden; color: var(--fg); }
+.tv-drawing.snfg { font-size: 24px; line-height: 1.6; margin: 10px 0 6px; white-space: normal; color: var(--fg); }
 .tv-drawing img { display: block; margin: 10px 0 6px; max-width: 100%; }  /* a sticker, or a plain drawing glycanFull put on white */
 .tv-card { font-size: 12px; line-height: 1.5; }
 .tv-card p { margin: 4px 0; }
@@ -262,6 +274,7 @@ select:focus { border-color: var(--accent); }
 .figure-tip { position: fixed; background: var(--panel); border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 6px 20px #0008; padding: 6px 10px; z-index: 55; pointer-events: none; font-size: 12px; line-height: 1.5; max-width: 320px; }
 .figure-tip-name { font-family: var(--mono); font-size: 11px; word-break: break-all; margin-bottom: 4px; }
 .figure-tip-drawing img { display: block; margin-bottom: 4px; }
+.figure-tip-drawing.snfg { font-size: 20px; white-space: normal; color: var(--fg); margin-bottom: 4px; }
 .figure-tip-row { display: flex; justify-content: space-between; gap: 16px; }
 .figure-tip-row b { font-family: var(--mono); font-weight: normal; color: var(--fg); }
 .figure-tip sub, .figure-tip sup { font-size: 9px; line-height: 0; }
