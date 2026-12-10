@@ -112,7 +112,9 @@ kbd { font: 11px var(--ui); background: var(--panel); border: 1px solid var(--bo
    leave its symbols alone. */
 .snfg, .glycan-text, .suggest-widget .signature-label { font-family: 'slate snfg'; white-space: nowrap; }
 .glycan-text { font-size: 17px; margin-left: 6px; }
-.suggest-widget .signature-label { font-size: 16px; opacity: 1; margin-left: 4px; }  /* Monaco dims it to 0.6: the colors would pale */#empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--fg-dim); background: var(--bg); }
+.suggest-widget .signature-label { font-size: 16px; opacity: 1; margin-left: 4px; }  /* Monaco dims it to 0.6: the colors would pale */
+[data-snfg]::before { content: attr(data-snfg); }  /* snfgHtml: a picture, not the element's text */
+#empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--fg-dim); background: var(--bg); }
 
 /* console */
 .sash-h { height: 4px; cursor: row-resize; background: var(--panel-dark); flex: none; }

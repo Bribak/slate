@@ -1255,6 +1255,14 @@ function glycanFull(glycan) {
   return glycans.full.get(glycan);
 }
 
+// A glycan set in the SNFG font for the page, as generated content (style.css, [data-snfg]::before), so that it is a picture as
+// GlycoDraw's <img> is and never joins the element's text: a table row, a figure's tip, or a search result names the glycan
+// once, also when copied or read out. `wrap` lets it break after each linkage, where the font's shaping holds, as across <wbr>.
+function snfgHtml(glycan, wrap = false) {
+  const parts = wrap ? glycan.replace(/\)(?!\])/g, ')\n').split('\n') : [glycan];
+  return parts.map((p) => `<span data-snfg="${escapeHtml(p)}"></span>`).join('<wbr>');
+}
+
 // A glycan set in the SNFG font as a PNG at twice its size, for the hover, whose Markdown keeps no class or font: {url, size}
 // in CSS pixels. The outlines and bonds in the editor's text color, as the font sets them in the text's.
 async function snfgPicture(glycan, px = 28) {
@@ -1830,7 +1838,7 @@ function showTable(tab) {
           const g = glycanOf(v), d = g && glycans.drawn.get(g);
           if (g) want.push(g); else if (/^G\d{5}[A-Z]{2}$/.test(v.trim()) && !glycans.ids.has(v.trim())) ids.push(v.trim());
           if (d) inner = `<span class="glycan ${d.cls}"></span>${inner}`;
-          else if (g && glycans.noProcess && !glycans.off) inner = `<span class="glycan snfg">${escapeHtml(g)}</span>${inner}`;  // no GlycoDraw: the SNFG font
+          else if (g && glycans.noProcess && !glycans.off) inner = `<span class="glycan snfg">${snfgHtml(g)}</span>${inner}`;  // no GlycoDraw: the SNFG font
         }
         html.push(`<div class="tv-cell${numeric[c] ? ' num' : ''}${c === glycanCol ? ' gly' : ''}" style="left:${lefts[c]}px;width:${widths[c]}px" title="${escapeHtml(v)}">${inner}</div>`);
       }
@@ -1862,7 +1870,7 @@ function showTable(tab) {
     if (g && !glycans.noProcess && !glycans.off) side.append(picture, card);
     else if (g && !glycans.off) {  // no GlycoDraw: the SNFG font, wrapping after a linkage as the panel needs
       const set = el('div', 'tv-drawing snfg');
-      set.innerHTML = escapeHtml(g).replace(/\)(?!\])/g, ')<wbr>');
+      set.innerHTML = snfgHtml(g, true);
       side.append(set);
     }
     const values = [];
@@ -2463,7 +2471,11 @@ async function runSearch() {
     const lead = m.text.slice(0, m.start).replace(/^\s+/, '');
     const shift = lead.length > 40 ? lead.length - 40 : 0;
     row.innerHTML = `<span class="ln">${m.line}</span>${escapeHtml(lead.slice(shift))}<mark>${escapeHtml(m.text.slice(m.start, m.end))}</mark>${escapeHtml(m.text.slice(m.end))}`;
-    if (search.glycan) row.append(el('div', 'snfg sr-glycan', m.text.slice(m.start, m.end)));  // the glycan that holds it, in the SNFG font
+    if (search.glycan) {  // the glycan that holds it, in the SNFG font
+      const set = el('div', 'snfg sr-glycan');
+      set.innerHTML = snfgHtml(m.text.slice(m.start, m.end));
+      row.append(set);
+    }
     row.addEventListener('click', () => openFile(m.path, {line: m.line, col: m.start + 1, endCol: m.end + 1}));
     results.append(row);
   }
@@ -3051,7 +3063,7 @@ function showFigureTip(img, r, dot, axis, sx, sy, target) {
     });
   } else if (glycan && GLYCAN_NAME.test(glycan) && !glycans.off) {  // no GlycoDraw: the SNFG font, wrapping after a linkage
     picture.className = 'figure-tip-drawing snfg';
-    picture.innerHTML = escapeHtml(glycan).replace(/\)(?!\])/g, ')<wbr>');
+    picture.innerHTML = snfgHtml(glycan, true);
     place();
   }
 }
