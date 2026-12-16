@@ -1157,6 +1157,8 @@ const SNFG_NAMES = Object.entries(SNFG).flatMap(([color, names]) => names.split(
 const snfgColor = (residue) => (SNFG_NAMES.find(([n]) => residue.replace(/^[DL]-/, '').startsWith(n)) || [])[1];
 
 // Inline decorations colouring a glycan string's residues by SNFG colour and dimming its linkages: [range, class] pairs.
+// A stray ')' (glycowork's test 'Gal(b1-3)GalNAc)') is stepped over like a bracket: the residue branch stops at it, so
+// until 2026-12-16 the loop never moved on and the page froze the moment such a string came on screen.
 function snfgRuns(line, from, text) {
   const runs = [];
   let i = 0;
@@ -1166,7 +1168,7 @@ function snfgRuns(line, from, text) {
       const end = close < 0 ? text.length : close + 1;
       runs.push([from + i, from + end, 'snfg-link']);
       i = end;
-    } else if ('[]{}'.includes(text[i])) {
+    } else if (')[]{}'.includes(text[i])) {
       i++;
     } else {
       let end = i;

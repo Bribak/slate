@@ -110,6 +110,8 @@ def run(window):
     check('platform seen by the page', json.loads(js(window, 'JSON.stringify([S.mac, S.linux, S.sep])') or 'null'), expect = [MAC, LINUX, '\\' if WINDOWS else '/'])
     colors = "S.active.model.getAllDecorations().map((d) => d.options.inlineClassName).filter((c) => /^snfg-(purple|yellow|blue)$/.test(c || '')).length"
     check('glycan residues in SNFG colours', until(window, colors, wait = 10), expect = 3)  # page only, so without glycowork too; only the front file has them
+    # a stray ')' once sent the colouring into a loop that froze the page (glycowork's test of unpaired parentheses)
+    check('a glycan with a stray parenthesis is coloured', js(window, "snfgRuns(1, 2, 'Gal(b1-3)GalNAc)').length", wait = 10), expect = 3)
     # GlycoDraw's sticker where glycowork is, else (the runners) the glycan set in the SNFG font, which this also loads
     drawn = ("S.active.model.getAllDecorations().map((d) => d.options.after && d.options.after.inlineClassName)"
              ".filter((c) => c === 'glycan-text' || /^glycan /.test(c || '')).length")

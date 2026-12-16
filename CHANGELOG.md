@@ -6,6 +6,10 @@ under `## Unreleased`; the version bump renames it.
 
 ## Unreleased
 
+## 0.3.4 (2026-12-16)
+
+- slate no longer freezes when a glycan string with an unpaired closing parenthesis, such as `"Gal(b1-3)GalNAc)"`, comes on screen in a file or a table.
+
 ## 0.3.3 (2026-12-09)
 
 - Glycans show in SNFG even without glycowork: slate sets them in Pyranova SNFG, a color font of SNFG symbols, after each glycan string, in the table view, and in the hover.
